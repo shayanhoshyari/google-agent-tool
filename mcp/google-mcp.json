@@ -1,0 +1,4 @@
+{
+  "command": "google-tool",
+  "args": ["serve"]
+}
