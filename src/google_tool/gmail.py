@@ -24,7 +24,6 @@ import requests
 from markdown_it import MarkdownIt
 
 from google_tool import auth, local_files
-from google_tool.auth import account_email
 from google_tool.google_api import GoogleAPIError, multipart_upload, request
 from google_tool.utils import bounded_int, compact, require_text
 
@@ -34,7 +33,6 @@ BODY_LIMIT = 60_000
 MAX_DRAFT_BYTES = 25 * 1024 * 1024  # Gmail's sending limit
 
 SCOPE_REASONS = {"ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"}
-DRAFTS_NOT_AUTHORIZED = "Gmail draft access is not authorized yet; run `google-tool auth`."
 DRAFT_NOT_FOUND = "Draft not found."
 BODY_FORMATS = ("text", "markdown")
 # Default preset: raw HTML off, so HTML in the Markdown is shown as text. A newline is a line break, as in email.
@@ -414,7 +412,7 @@ def list_senders(query: str | None = None, max_messages: int | None = None) -> d
             break
     more = bool(page_token) or len(ids) > limit
     ids = ids[:limit]
-    auth.access_token()  # refresh once up front, not from every worker at the same moment
+    auth.active().access_token()  # refresh once up front, not from every worker at the same moment
     with ThreadPoolExecutor(max_workers=SENDER_WORKERS) as pool:
         fetched = list(pool.map(_metadata, ids))
     messages = [_normalize_metadata(value) for value in fetched if value is not None]
@@ -564,7 +562,7 @@ def _mapped_drafts(*, by_id: bool = False) -> Iterator[None]:
         yield
     except GoogleAPIError as exc:
         if exc.status == 403 and set(exc.reasons) & SCOPE_REASONS:
-            message = DRAFTS_NOT_AUTHORIZED
+            message = auth.not_authorized("Gmail draft")
         elif exc.status == 404 and by_id:
             message = DRAFT_NOT_FOUND
         else:
@@ -606,7 +604,7 @@ def _names(value: list[str] | None, name: str) -> list[str]:
 
 
 def _local_attachments(paths: list[str] | None) -> list[_File]:
-    """Read files to attach; the same absolute-path rules as Drive uploads."""
+    """Read files to attach, under the same path rules as Drive uploads."""
     files: list[_File] = []
     for path in _names(paths, "attachments"):
         source = local_files.local_file(path, MAX_DRAFT_BYTES)
@@ -744,7 +742,7 @@ def _reply_headers(message_id: str) -> tuple[dict[str, str], str | None]:
     subject = headers.get("subject", "")
     result["Subject"] = subject if re.match(r"(?i)re:", subject) else f"Re: {subject}".strip()
     recipient = headers.get("reply-to") or headers.get("from")
-    own = account_email()
+    own = auth.active().email
     if own and recipient and own.lower() in {address.lower() for _, address in getaddresses([recipient])}:
         recipient = headers.get("to")  # replying to the user's own message: follow up with its recipients
     if recipient:

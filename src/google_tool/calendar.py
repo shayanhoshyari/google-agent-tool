@@ -243,7 +243,7 @@ def respond_to_event(
     attendees = raw.get("attendees")
     if not isinstance(attendees, list):
         raise ValueError("This event has no attendee list, so it cannot be answered as an invitation")
-    email = auth.account_email()
+    email = auth.active().email
     found = False
     updated_attendees: list[dict[str, Any]] = []
     for raw_attendee in attendees:

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import Any
 from urllib.parse import quote
 
-from google_tool import drive
+from google_tool import auth, drive
 from google_tool.google_api import GoogleAPIError, request
 from google_tool.utils import compact, require_text
 
@@ -32,9 +32,8 @@ API_DISABLED = (
     "The Google Sheets API is not enabled in this Google Cloud project. Enable it under "
     f"APIs & Services → Library ({ENABLE_URL}), wait a minute, and retry."
 )
-NOT_AUTHORIZED = "Sheets access is not authorized yet; run `google-tool auth`."
 NOT_FOUND = "Spreadsheet not found or not visible to this account."
-NOT_A_SHEET = "This file is not a Google Sheet; upload an .xlsx or .csv with upload_file(convert=true) to get one."
+NOT_A_SHEET = "This file is not a Google Sheet; upload an .xlsx or .csv with upload-file --convert to get one."
 
 
 def _friendly(exc: GoogleAPIError, *, write: bool) -> str | None:
@@ -44,7 +43,7 @@ def _friendly(exc: GoogleAPIError, *, write: bool) -> str | None:
     if exc.status == 403 and reasons & DISABLED_REASONS:
         text = API_DISABLED
     elif exc.status == 403 and (reasons & drive.SCOPE_REASONS or "insufficient authentication scopes" in detail):
-        text = NOT_AUTHORIZED
+        text = auth.not_authorized("Sheets")
     elif exc.status == 403 and write and not reasons & drive.RATE_LIMIT_REASONS:
         text = drive.APP_ONLY
     elif exc.status == 400 and "not supported for this document" in detail:

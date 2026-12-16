@@ -1,11 +1,10 @@
 [project]
 name = "google-tool"
-version = "0.10.0"
-description = "Local MCP server for personal Gmail, Google Calendar, Google Drive, and Google Sheets access"
+version = "0.11.0"
+description = "Command-line tool and Python API for personal Gmail, Google Calendar, Google Drive, and Google Sheets"
 requires-python = ">=3.13"
 dependencies = [
     "markdown-it-py>=3.0.0,<5",
-    "mcp>=1.0.0,<2.0.0",
     "requests>=2.31.0",
 ]
 
@@ -25,9 +24,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/google_tool"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"src/google_tool/instructions.md" = "google_tool/instructions.md"
 
 [tool.ruff]
 line-length = 120

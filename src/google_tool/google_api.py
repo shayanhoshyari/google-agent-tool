@@ -85,10 +85,12 @@ def request(
     *,
     params: dict[str, Any] | None = None,
     json_body: dict[str, Any] | None = None,
+    signin: auth.SignIn | None = None,
 ) -> dict[str, Any]:
-    """Issue an authenticated request and return a JSON object."""
+    """Issue an authenticated request, as the active profile unless given a sign-in, and return a JSON object."""
+    signin = signin or auth.active()
     for attempt in range(2):
-        token = auth.access_token(force_refresh=attempt == 1)
+        token = signin.access_token(force_refresh=attempt == 1)
         try:
             response = requests.request(
                 method,
@@ -119,7 +121,7 @@ def request(
 def download(url: str, destination: BinaryIO, *, params: dict[str, Any] | None = None) -> int:
     """Stream a GET response body into an open binary file and return the byte count."""
     for attempt in range(2):
-        token = auth.access_token(force_refresh=attempt == 1)
+        token = auth.active().access_token(force_refresh=attempt == 1)
         try:
             with requests.get(
                 url,
@@ -156,7 +158,7 @@ def resumable_upload(
     A 401 restarts the whole upload once with a fresh access token.
     """
     for attempt in range(2):
-        token = auth.access_token(force_refresh=attempt == 1)
+        token = auth.active().access_token(force_refresh=attempt == 1)
         try:
             with source.open("rb") as handle:
                 size = os.fstat(handle.fileno()).st_size
@@ -222,7 +224,7 @@ def multipart_upload(
         ]
     )
     for attempt in range(2):
-        token = auth.access_token(force_refresh=attempt == 1)
+        token = auth.active().access_token(force_refresh=attempt == 1)
         try:
             response = requests.request(
                 method,

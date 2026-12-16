@@ -1,4 +1,4 @@
-"""Local path rules shared by Drive and Gmail: absolute paths, safe names, atomic private writes."""
+"""Local path rules shared by Drive and Gmail: relative and ~ paths, safe names, atomic private writes."""
 
 from __future__ import annotations
 
@@ -15,10 +15,9 @@ MAX_FILENAME_CHARS = 200
 
 
 def absolute(path: str) -> str:
+    """Expand ~ and resolve against the current directory, keeping a trailing / (it marks a directory)."""
     expanded = os.path.expanduser(require_text(path, "path"))
-    if not os.path.isabs(expanded):
-        raise ValueError("path must be absolute (after ~ expansion); the server's working directory is not yours")
-    return expanded
+    return os.path.join(os.getcwd(), expanded)
 
 
 def safe_name(name: Any, fallback: str) -> str:
@@ -43,7 +42,7 @@ def target(path: str | None, cache: Path, filename: str, overwrite: bool) -> Pat
     base = Path(os.path.normpath(expanded))
     resolved = base / filename if as_directory else base
     if os.path.lexists(resolved) and not overwrite:
-        raise ValueError(f"{resolved} already exists; pass overwrite=true to replace it")
+        raise ValueError(f"{resolved} already exists; pass --overwrite to replace it")
     return resolved
 
 
@@ -88,7 +87,7 @@ def atomic_write(destination: Path, write: Callable[[BinaryIO], int], *, private
 
 
 def local_file(path: str, max_bytes: int) -> Path:
-    """Validate a file to read: absolute, existing, readable, regular, within the size cap."""
+    """Validate a file to read: existing, readable, regular, within the size cap."""
     source = Path(os.path.normpath(absolute(path)))
     if not source.is_file():
         raise ValueError(f"{source} does not exist or is not a regular file")

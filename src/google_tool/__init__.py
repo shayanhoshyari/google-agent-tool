@@ -1,3 +1,7 @@
-"""Local MCP server for Gmail and Google Calendar."""
+"""Gmail, Google Calendar, Drive and Sheets. The names exported here are the stable API; the rest is internal."""
 
-__version__ = "0.1.0"
+from google_tool.auth import AuthError
+from google_tool.client import Client
+from google_tool.google_api import GoogleAPIError
+
+__all__ = ["AuthError", "Client", "GoogleAPIError"]

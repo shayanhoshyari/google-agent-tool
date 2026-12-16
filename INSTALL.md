@@ -5,9 +5,9 @@
 You need your own Google Cloud OAuth client. This works with a personal `@gmail.com` account and does not require Google Workspace Developer Preview access.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
-2. In **APIs & Services → Library**, enable **Gmail API**, **Google Calendar API**, **Google Drive API**, and **Google Sheets API**. The Sheets API needs no extra scope; until it is enabled, the Sheets tools say so.
+2. In **APIs & Services → Library**, enable **Gmail API**, **Google Calendar API**, **Google Drive API**, and **Google Sheets API**. The Sheets API needs no extra scope; until it is enabled, the Sheets commands say so.
 3. Open **Google Auth Platform** (or **APIs & Services → OAuth consent screen**, depending on the current Console UI).
-4. Configure the app for **External** users and leave it in **Testing** mode. Add your personal Gmail address under **Test users**.
+4. Configure the app for **External** users and leave it in **Testing** mode. Add your personal Gmail address under **Test users**, and the address of every other account you will use.
 5. Add these scopes to the consent configuration (what each is for: [DESIGN.md](DESIGN.md#4-oauth-scopes)):
    - `https://www.googleapis.com/auth/gmail.readonly`
    - `https://www.googleapis.com/auth/gmail.compose`
@@ -30,7 +30,7 @@ cd ~/code/google-agent-tool
 ./install
 ```
 
-`install` links `bin/google-tool` into `~/.local/bin/` (which should be on your `PATH`) and registers the MCP server `google-mcp` as `~/.local/bin/google-tool serve` with Claude Code (user scope), Codex and Antigravity, skipping any that is not installed (see [local files](#local-files)). `bin/google-tool` runs the command straight from the clone with `uv run`, so keep the folder; the first run builds `.venv/` there. For another MCP client, add a server that runs `~/.local/bin/google-tool serve`.
+`install` links `bin/google-tool` into `~/.local/bin/` (which should be on your `PATH`) and `skills/xv-google/` into `~/.claude/skills/` (Claude Code), `~/.agents/skills/` (Codex) and `~/.gemini/config/skills/` (Antigravity). `bin/google-tool` runs the command straight from the clone with `uv run`, so keep the folder; the first run builds `.venv/` there.
 
 Then configure and authorize:
 
@@ -40,34 +40,39 @@ google-tool auth
 google-tool status
 ```
 
-`auth` opens Google in your browser and listens briefly on a random `127.0.0.1` port for Google's callback. Restart your MCP client after installation and authorization. Re-run `auth` whenever Google says the authorization has expired.
+`auth` opens Google in your browser and listens briefly on a random `127.0.0.1` port for Google's callback. Re-run `auth` whenever Google says the authorization has expired.
+
+## More than one account
+
+Each Google account is a profile. The commands above set up the one named `default`. To add another, make sure its address is a test user, then sign it in under a name of lowercase letters, digits and dashes, picking the right account in the browser:
+
+```bash
+google-tool --profile work auth
+google-tool --profile work list-emails
+```
+
+The OAuth client is shared, so `configure` runs only once.
 
 ## Updates
 
-`git pull`, then re-run `./install`, which changes only what differs. OAuth files live in their own folder (see [local files](#local-files)) and survive updates. When a release adds scopes (see [CHANGELOG.md](CHANGELOG.md)), add them to the consent screen and run `auth` once; until then `status` lists them under `missing_scopes` and the affected tools report that access is not authorized.
+`git pull`, then re-run `./install`, which changes only what differs. OAuth files live in their own folder (see [local files](#local-files)) and survive updates. When a release adds scopes (see [CHANGELOG.md](CHANGELOG.md)), add them to the consent screen and run `auth` once; until then `status` lists them under `missing_scopes` and the affected commands report that access is not authorized.
 
 ## Local files
 
 OAuth files live in `~/.local/state/google-tool/`, under `$XDG_STATE_HOME` when set, or in `$GOOGLE_TOOL_STATE_DIR` when that is set:
 
-- OAuth client: `client_secrets.json`
-- OAuth state and refresh token: `state.json`
-- Drive folder IDs (`Agent uploads (don't edit)`, `Repo files (don't edit)`): `drive.json`
+- `client_secrets.json`: the OAuth client, shared by all profiles
+- `profiles/<name>/state.json`: a profile's OAuth state and refresh token
+- `profiles/<name>/drive.json`: its Drive folder IDs (`Agent uploads (don't edit)`, `Repo files (don't edit)`)
 
-The config directory and files are created with restrictive permissions. `install` writes the MCP entries through each client's own CLI:
-
-| Client | Config | Entry |
-|---|---|---|
-| Claude Code | `~/.claude.json` | `mcpServers.google-mcp` |
-| Codex | `~/.codex/config.toml` | `mcp_servers.google-mcp` |
-| Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.google-mcp` |
+The folders and files are created with restrictive permissions.
 
 ## Removal
 
-To remove local authorization only:
+To remove a profile's local authorization only:
 
 ```bash
-google-tool clear-auth
+google-tool clear-auth                  # or: google-tool --profile work clear-auth
 ```
 
-To revoke Google's copy of the grant, remove the app under your Google Account's third-party connections. To uninstall completely, run `./uninstall` in the clone, which removes the MCP registrations and the `google-tool` link, then delete the clone and `~/.local/state/google-tool/`.
+To revoke Google's copy of the grant, remove the app under your Google Account's third-party connections. To uninstall completely, run `./uninstall` in the clone, which removes the `google-tool` and skill links, then delete the clone and `~/.local/state/google-tool/`.

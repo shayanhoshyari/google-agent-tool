@@ -154,7 +154,7 @@ def test_list_senders_groups_by_address(monkeypatch: pytest.MonkeyPatch) -> None
         return {"id": key, "internalDate": date, "labelIds": labels, **_payload(headers)}
 
     monkeypatch.setattr(gmail, "request", fake_request)
-    monkeypatch.setattr(gmail.auth, "access_token", lambda **kwargs: "token")
+    monkeypatch.setattr(gmail.auth.SignIn, "access_token", lambda self, **kwargs: "token")
     result = gmail.list_senders(max_messages=3)
     assert result["scanned"] == 3 and result["more_messages"] is True
     assert sum(row["count"] for row in result["senders"]) == 3

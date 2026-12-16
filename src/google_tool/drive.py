@@ -60,14 +60,13 @@ CONVERSIONS: dict[str, tuple[str, str]] = {
 SCOPE_REASONS = {"ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"}
 RATE_LIMIT_REASONS = {"userRateLimitExceeded", "rateLimitExceeded", "dailyLimitExceeded", "sharingRateLimitExceeded"}
 
-NOT_AUTHORIZED = "Drive access is not authorized yet; run `google-tool auth`."
 APP_ONLY = "The app can only modify files it created (`created_by_app`)."
 EXPORT_TOO_LARGE = "Export is over Google's 10 MB limit."
 NO_DOWNLOAD = "The owner disabled downloading for this file."
 NOT_FOUND = "File not found or not visible to this account."
 NATIVE_UPDATE_HINT = (
     "Google may not allow replacing the contents of a converted Google Doc/Sheet; "
-    "use upload_file to create a new file instead."
+    "use upload-file to create a new file instead."
 )
 
 
@@ -75,7 +74,7 @@ def _friendly(exc: GoogleAPIError, *, write: bool) -> str | None:
     """Return an actionable message for known Drive errors, or None to keep the original."""
     reasons = set(exc.reasons)
     if exc.status == 403 and (reasons & SCOPE_REASONS or "insufficient authentication scopes" in exc.detail.lower()):
-        text = NOT_AUTHORIZED
+        text = auth.not_authorized("Drive")
     elif exc.status == 403 and "exportSizeLimitExceeded" in reasons:
         text = EXPORT_TOO_LARGE
     elif exc.status == 403 and "cannotDownloadFile" in reasons:
@@ -233,7 +232,7 @@ def _strip_extension(name: str) -> str:
 
 
 def _folders_path() -> Path:
-    return auth.config_dir() / "drive.json"
+    return auth.active_dir() / "drive.json"
 
 
 def _stored_folders() -> dict[str, Any]:
@@ -314,7 +313,7 @@ def upload_file(
     if convert:
         conversion = CONVERSIONS.get(source.suffix.lower())
         if conversion is None:
-            raise ValueError(f"convert=true supports only these extensions: {', '.join(sorted(CONVERSIONS))}")
+            raise ValueError(f"--convert supports only these extensions: {', '.join(sorted(CONVERSIONS))}")
         content_type, target_type = conversion
     drive_name = require_text(name, "name") if name is not None else source.name
     if convert:
@@ -424,7 +423,7 @@ def update_file(file_id: str, path: str | None = None, name: str | None = None) 
     """Replace the contents of a file the app created and/or rename it, keeping its ID, link, and revision history."""
     file_id = require_text(file_id, "file_id")
     if path is None and name is None:
-        raise ValueError("update_file needs path (new contents), name (new name), or both")
+        raise ValueError("update-file needs --path (new contents), --name (new name), or both")
     new_name = require_text(name, "name") if name is not None else None
     source = local_files.local_file(path, MAX_UPLOAD_BYTES) if path is not None else None
     current = require_app_file(file_id)
@@ -444,7 +443,7 @@ def update_file(file_id: str, path: str | None = None, name: str | None = None) 
                 content_type=local_files.content_type(source),
             )
     except GoogleAPIError as exc:
-        if native and "google-tool auth" not in str(exc):
+        if native and auth.not_authorized("Drive") not in str(exc):
             raise GoogleAPIError(
                 f"{exc} {NATIVE_UPDATE_HINT}", status=exc.status, reasons=exc.reasons, detail=exc.detail
             ) from exc

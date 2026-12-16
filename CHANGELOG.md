@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 - 2026-12-16
+
+- Breaking: the MCP server is gone. Every tool is now a command of the same name with dashes (`list_emails` is `google-tool list-emails`), and the new `xv-google` skill teaches an agent to use them. `install` links the skill and no longer registers a server. Remove the old registration once: `claude mcp remove -s user google-mcp`, `codex mcp remove google-mcp`, `agy mcp remove google-mcp`.
+- Profiles: `google-tool --profile <name> <command>` uses another Google account; without it the profile is `default`. `auth` shows Google's account picker.
+- Breaking: tokens move into `profiles/<name>/` in the state folder; `client_secrets.json` stays. To keep your sign-in: `cd ~/.local/state/google-tool && mkdir -p -m 700 profiles/default && mv state.json drive.json profiles/default/` (`drive.json` may not exist).
+- New Python API: `from google_tool import Client, AuthError, GoogleAPIError`. Everything else in the package is internal and may change.
+- Local paths may be relative to the current directory. Draft bodies and sheet rows can come from a file or stdin (`--body-file`, `--values-file`).
+
 ## 0.10.0 - 2026-12-07
 
 - Breaking: the command is now `google-tool` (was `google-mcp`), for both the CLI and `google-tool serve`. The MCP server keeps its registered name `google-mcp`, so tool names do not change.
