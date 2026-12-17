@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1 - 2026-12-16
+
+- Fix: `upload-file` and `files push` look up their app folders only among folders the account owns. Before, with no cached folder ID, they could pick another account's app folder shared with this one, and uploads failed with a 403.
+
 ## 0.12.0 - 2026-12-16
 
 - `create-draft` and `update-draft` take `--inline-images`: local PNG, JPEG or GIF files shown in a Markdown body as `![alt](cid:name.jpg)`, or `![alt|180](cid:name.jpg)` for a width of 180 pixels. They stay in the email after the draft is edited and sent from Gmail. A Markdown body that names a `cid:` image not supplied or in the draft is now refused. No new scopes.

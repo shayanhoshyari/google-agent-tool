@@ -268,7 +268,11 @@ def _app_folder(name: str, marker: str, key: str) -> str:
         "GET",
         f"{BASE_URL}/files",
         params={
-            "q": f"appProperties has {{ key='{MARKER_KEY}' and value='{marker}' }} and trashed = false",
+            # Another account's app folder, shared with this one, carries the same marker.
+            "q": (
+                f"appProperties has {{ key='{MARKER_KEY}' and value='{marker}' }} "
+                "and 'me' in owners and trashed = false"
+            ),
             "corpora": "user",
             "pageSize": 1,
             "fields": "files(id)",

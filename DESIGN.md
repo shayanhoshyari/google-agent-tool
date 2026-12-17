@@ -222,7 +222,7 @@ Other extensions with `--convert` fail validation before any API call. Without `
 #### `Agent uploads (don't edit)` folder
 
 - On the first `upload-file` without `folder_id`, find or create folder `Agent uploads (don't edit)` at My Drive root with `appProperties: {"google_mcp": "default_folder"}`.
-- Its ID is stored in `drive.json` in the config directory (mode `0600`, written atomically like `state.json`). If the stored ID is missing, deleted, or trashed, search `appProperties has { key='google_mcp' and value='default_folder' } and trashed = false` first; create a new folder only if none exists.
+- Its ID is stored in `drive.json` in the config directory (mode `0600`, written atomically like `state.json`). If the stored ID is missing, deleted, or trashed, search `appProperties has { key='google_mcp' and value='default_folder' } and 'me' in owners and trashed = false` first; create a new folder only if none exists. The owner check skips another account's app folder that is shared with this one: it carries the same marker.
 - The folder is identified by its private marker, not its name. A hand-made folder named `Agent uploads (don't edit)` is ignored (a second one is created); use `folder_id` to upload into any folder the user can write to.
 - The name is used only when the folder is created, so renaming or moving it is safe. Before 0.7.0 it was named `mcp_default`; existing folders keep whatever name they have.
 - Uploading into a user-created folder via `folder_id` succeeds (see "Verified behavior"): `drive.file` limits modifying existing files, not creating new ones where the user can write.

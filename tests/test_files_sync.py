@@ -302,5 +302,6 @@ def test_app_folders_share_drive_json(monkeypatch: pytest.MonkeyPatch, tmp_path:
     assert drive._default_folder() == "new-default_folder"
     assert drive.files_folder() == "new-files_folder"
     assert "value='files_folder'" in calls[2][1]["q"]
+    assert "'me' in owners" in calls[2][1]["q"]
     stored = drive._stored_folders()
     assert stored == {"default_folder_id": "new-default_folder", "files_folder_id": "new-files_folder"}
