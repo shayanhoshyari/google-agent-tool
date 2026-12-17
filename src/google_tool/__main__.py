@@ -338,11 +338,18 @@ def _draft_options(sub: argparse.ArgumentParser, *, body_required: bool) -> None
     _list(sub, "--bcc", "ADDRESS", f"Like --to{clears}")
     sub.add_argument("--subject")
     _list(sub, "--attachments", "PATH", "Local files to attach, 25 MB in total; replaces one of the same name")
+    _list(
+        sub,
+        "--inline-images",
+        "PATH",
+        "PNG, JPEG or GIF files to show in a Markdown body as ![alt](cid:name.jpg), or ![alt|180](cid:name.jpg)"
+        " for a width of 180 pixels",
+    )
 
 
 def _draft_fields(args: argparse.Namespace) -> dict[str, Any]:
     body = args.body if args.body_file is None else _read_input(args.body_file)
-    names = ("body_format", "to", "cc", "bcc", "subject", "attachments")
+    names = ("body_format", "to", "cc", "bcc", "subject", "attachments", "inline_images")
     return {"body": body, **{name: getattr(args, name) for name in names}}
 
 

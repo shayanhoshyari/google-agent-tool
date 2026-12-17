@@ -6,8 +6,10 @@ import base64
 import ipaddress
 import mimetypes
 import re
+import secrets
 import socket
 import time
+import unicodedata
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -22,6 +24,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import requests
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from google_tool import auth, local_files
 from google_tool.google_api import GoogleAPIError, multipart_upload, request
@@ -37,6 +40,8 @@ DRAFT_NOT_FOUND = "Draft not found."
 BODY_FORMATS = ("text", "markdown")
 # Default preset: raw HTML off, so HTML in the Markdown is shown as text. A newline is a line break, as in email.
 _MARKDOWN = MarkdownIt("default", {"breaks": True})
+INLINE_IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif"}
+CONTENT_ID_PREFIX = "ii_google_tool_"  # marks the inline images this tool placed
 
 METADATA_HEADERS = ["From", "To", "Subject", "Date", "List-Unsubscribe", "List-Unsubscribe-Post"]
 ONE_CLICK = "list-unsubscribe=one-click"
@@ -179,6 +184,11 @@ def _is_attachment(part: dict[str, Any]) -> bool:
 def _attachment_parts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """Return the MIME parts that are attachments, inline images, or attached messages."""
     return [part for part in _parts(payload) if part is not payload and _is_attachment(part)]
+
+
+def _placed_here(part: dict[str, Any]) -> bool:
+    """Whether the part is an inline image this tool put in the draft."""
+    return _headers(part).get("content-id", "").strip().strip("<>").startswith(CONTENT_ID_PREFIX)
 
 
 def _filename(part: dict[str, Any]) -> str:
@@ -577,6 +587,7 @@ class _File:
     filename: str
     mime_type: str
     data: bytes
+    content_id: str | None = None  # set for an image shown in the body
 
 
 def _addresses(value: list[str] | None, name: str) -> str | None:
@@ -620,13 +631,67 @@ def _body_format(value: str | None) -> str:
     return value
 
 
-def _html(body: str, body_format: str) -> str | None:
-    """The HTML part for a Markdown body; None for plain text."""
-    return str(_MARKDOWN.render(body)) if body_format == "markdown" else None
+def _image_name(name: str) -> str:
+    """A file name in the form names are compared in: macOS may hand out decomposed accents."""
+    return unicodedata.normalize("NFC", name)
 
 
-def _raw_message(headers: dict[str, str | None], body: str, html: str | None, attachments: list[_File]) -> bytes:
-    """Build an RFC 2822 message: the text body, an HTML alternative when given, then attachments.
+def _inline_image(filename: str, mime_type: str, data: bytes) -> _File:
+    if mime_type not in INLINE_IMAGE_TYPES:
+        raise ValueError(f"Inline images must be PNG, JPEG or GIF: {filename}")
+    return _File(filename, mime_type, data, content_id=CONTENT_ID_PREFIX + secrets.token_hex(8))
+
+
+def _local_inline_images(paths: list[str] | None, body: str | None, body_format: str) -> list[_File]:
+    """Read the images to show in the body, checking that a Markdown body uses each of them."""
+    files = [_inline_image(item.filename, item.mime_type, item.data) for item in _local_attachments(paths)]
+    if not files:
+        return []
+    if body is None or body_format != "markdown":
+        raise ValueError("inline_images needs a body with body_format markdown")
+    names = [_image_name(item.filename) for item in files]
+    if len(set(names)) < len(names):
+        raise ValueError("Two inline images have the same file name")
+    unused = set(names) - _named_images(body, body_format)
+    if unused:
+        raise ValueError(f"Inline image not used in the body as ![alt](cid:name): {', '.join(sorted(unused))}")
+    return files
+
+
+def _cid_images(tokens: list[Token]) -> Iterator[tuple[Token, str]]:
+    """The Markdown images written as cid:<file name>, with that name."""
+    for token in tokens:
+        source = str(token.attrGet("src") or "") if token.type == "image" else ""
+        if source.lower().startswith("cid:"):
+            yield token, _image_name(unquote(source[4:]))
+        yield from _cid_images(token.children or [])
+
+
+def _named_images(body: str, body_format: str) -> set[str]:
+    return {name for _, name in _cid_images(_MARKDOWN.parse(body))} if body_format == "markdown" else set()
+
+
+def _html(body: str, body_format: str, files: list[_File]) -> str | None:
+    """The HTML part for a Markdown body, its cid images pointing at the inline files; None for plain text."""
+    if body_format != "markdown":
+        return None
+    content_ids = {_image_name(item.filename): item.content_id for item in files if item.content_id}
+    environment: dict[str, Any] = {}
+    tokens = _MARKDOWN.parse(body, environment)
+    for token, name in _cid_images(tokens):
+        if name not in content_ids:
+            raise ValueError(f"The body shows cid:{name}, which is neither in inline_images nor an image in the draft")
+        token.attrSet("src", f"cid:{content_ids[name]}")
+        alt = "".join(child.content for child in token.children or [])
+        sized = re.fullmatch(r"(.*)\|\s*(\d{1,4})\s*", alt, re.DOTALL)
+        if sized:
+            token.children = [Token("text", "", 0, content=sized[1].strip())]
+            token.attrSet("width", sized[2])
+    return str(_MARKDOWN.renderer.render(tokens, _MARKDOWN.options, environment))
+
+
+def _raw_message(headers: dict[str, str | None], body: str, html: str | None, files: list[_File]) -> bytes:
+    """Build an RFC 2822 message: the text body, an HTML alternative with its inline images, then attachments.
 
     The header policy rejects CR/LF in values."""
     message = EmailMessage()
@@ -637,7 +702,26 @@ def _raw_message(headers: dict[str, str | None], body: str, html: str | None, at
     message.set_content(body)
     if html is not None:
         message.add_alternative(html, subtype="html")
-    for item in attachments:
+        html_part = list(message.iter_parts())[-1]
+        for item in files:
+            if item.content_id:
+                image = EmailMessage()
+                image.set_content(
+                    item.data,
+                    *item.mime_type.split("/"),
+                    disposition="inline",
+                    filename=item.filename,
+                    cid=f"<{item.content_id}>",
+                )
+                # Without this header Gmail drops the image from the email it sends.
+                image["X-Attachment-Id"] = item.content_id
+                del image["MIME-Version"]
+                if html_part.get_content_type() != "multipart/related":
+                    html_part.make_related()
+                html_part.attach(image)
+    for item in files:
+        if item.content_id:
+            continue
         maintype, _, subtype = item.mime_type.partition("/")
         if item.mime_type == "message/rfc822":
             attached = message_from_bytes(item.data, policy=policy.default)
@@ -755,13 +839,13 @@ def _save(
     headers: dict[str, str | None],
     body: str,
     body_format: str,
-    attachments: list[_File],
+    files: list[_File],
     thread_id: str | None,
     draft_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a draft, or replace the whole message of an existing one, through the media upload endpoint."""
-    html = _html(body, body_format)
-    total = len(body.encode()) + len((html or "").encode()) + sum(len(item.data) for item in attachments)
+    html = _html(body, body_format, files)
+    total = len(body.encode()) + len((html or "").encode()) + sum(len(item.data) for item in files)
     if total > MAX_DRAFT_BYTES:
         raise ValueError(
             f"Draft would be {total / (1024 * 1024):.1f} MB; Gmail's limit is {MAX_DRAFT_BYTES // (1024 * 1024)} MB"
@@ -776,7 +860,7 @@ def _save(
             "PUT" if draft_id is not None else "POST",
             url,
             metadata=metadata,
-            media=_raw_message(headers, body, html, attachments),
+            media=_raw_message(headers, body, html, files),
             media_type="message/rfc822",
         )
     saved_id = saved.get("id")
@@ -795,12 +879,13 @@ def create_draft(
     bcc: list[str] | None = None,
     reply_to_message_id: str | None = None,
     attachments: list[str] | None = None,
+    inline_images: list[str] | None = None,
 ) -> dict[str, Any]:
     """Create a plain-text or Markdown-formatted draft with optional attachments, optionally a reply. Never sends."""
     if not isinstance(body, str):
         raise ValueError("body must be a string")
     body_format = _body_format(body_format)
-    files = _local_attachments(attachments)
+    files = _local_attachments(attachments) + _local_inline_images(inline_images, body, body_format)
     headers: dict[str, str | None] = {}
     thread_id = None
     if reply_to_message_id is not None:
@@ -827,20 +912,25 @@ def update_draft(
     cc: list[str] | None = None,
     bcc: list[str] | None = None,
     attachments: list[str] | None = None,
+    inline_images: list[str] | None = None,
     remove_attachments: list[str] | None = None,
 ) -> dict[str, Any]:
     """Change supplied fields of one draft, rewriting the whole message and keeping its attachments. Never sends.
 
     The draft is formatted only when a Markdown body is supplied; otherwise it becomes plain text."""
     draft_id = require_text(draft_id, "draft_id")
-    if all(value is None for value in (to, subject, body, cc, bcc)) and not attachments and not remove_attachments:
-        raise ValueError("Supply at least one of to, subject, body, cc, bcc, attachments, remove_attachments")
+    if all(value is None for value in (to, subject, body, cc, bcc)) and not (
+        attachments or inline_images or remove_attachments
+    ):
+        raise ValueError(
+            "Supply at least one of to, subject, body, cc, bcc, attachments, inline_images, remove_attachments"
+        )
     if body is not None and not isinstance(body, str):
         raise ValueError("body must be a string")
     if body_format is not None and body is None:
         raise ValueError("body_format applies to a supplied body; pass body too")
     body_format = _body_format(body_format)
-    added = _local_attachments(attachments)
+    added = _local_attachments(attachments) + _local_inline_images(inline_images, body, body_format)
     removed = set(_names(remove_attachments, "remove_attachments"))
     current = _get_draft(draft_id)
     raw_message = current.get("message")
@@ -859,11 +949,19 @@ def update_draft(
     # A new file replaces an existing attachment with the same name.
     replaced = removed | {item.filename for item in added}
     message_id = str(message.get("id") or "")
-    kept = [
-        _File(_filename(part), str(part.get("mimeType") or "application/octet-stream"), _part_bytes(message_id, part))
-        for part in parts
-        if _filename(part) not in replaced
-    ]
+    named = _named_images(body, body_format) - {_image_name(item.filename) for item in added if item.content_id}
+    kept: list[_File] = []
+    for part in parts:
+        filename = _filename(part)
+        if filename in replaced:
+            continue
+        mime_type = str(part.get("mimeType") or "application/octet-stream")
+        if _image_name(filename) in named:
+            if any(item.content_id and _image_name(item.filename) == _image_name(filename) for item in kept):
+                raise ValueError(f"The draft has more than one file named {filename}; the body cannot show it")
+            kept.append(_inline_image(filename, mime_type, _part_bytes(message_id, part)))
+        elif body_format != "markdown" or not _placed_here(part):
+            kept.append(_File(filename, mime_type, _part_bytes(message_id, part)))
     headers: dict[str, str | None] = {
         "From": existing.get("from"),
         "Reply-To": existing.get("reply-to"),

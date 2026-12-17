@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0 - 2026-12-16
+
+- `create-draft` and `update-draft` take `--inline-images`: local PNG, JPEG or GIF files shown in a Markdown body as `![alt](cid:name.jpg)`, or `![alt|180](cid:name.jpg)` for a width of 180 pixels. They stay in the email after the draft is edited and sent from Gmail. A Markdown body that names a `cid:` image not supplied or in the draft is now refused. No new scopes.
+
 ## 0.11.0 - 2026-12-16
 
 - Breaking: the MCP server is gone. Every tool is now a command of the same name with dashes (`list_emails` is `google-tool list-emails`), and the new `xv-google` skill teaches an agent to use them. `install` links the skill and no longer registers a server. Remove the old registration once: `claude mcp remove -s user google-mcp`, `codex mcp remove google-mcp`, `agy mcp remove google-mcp`.

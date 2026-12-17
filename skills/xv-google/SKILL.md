@@ -52,11 +52,15 @@ google-tool update-draft <draft_id> --attachments ./lease.pdf
 ```
 
 - `--reply-to-message-id` keeps a reply in its thread and fills in the recipient and subject.
-- `--to`, `--cc`, `--bcc` and `--attachments` take several values. On `update-draft`, `--cc` with no
+- `--to`, `--cc`, `--bcc`, `--attachments` and `--inline-images` take several values. On `update-draft`, `--cc` with no
   value clears the field. IDs go before these options.
 - Use Markdown when bold, lists or named links help. `update-draft` rewrites the whole message and
   drops its formatting unless the full Markdown body is given again; attachments are kept, and a new
   one of the same name replaces the old.
+- To show a local PNG, JPEG or GIF in a Markdown body, pass it with `--inline-images ./box.jpg` and
+  write `![Box|180](cid:box.jpg)`: the file name after `cid:`, a space as `%20`, and an optional width
+  in pixels. In a table, write the `|` as `\|`. An updated Markdown body can show images already in the
+  draft by name; those it leaves out are dropped.
 - To edit a draft the user wrote, find it with `list-drafts` and check it with `read-draft` first.
 - A draft's `message_id` changes on every update; take it from a fresh `read-draft` to download an
   attachment.

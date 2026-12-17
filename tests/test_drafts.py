@@ -137,3 +137,132 @@ def test_body_format_needs_body(fake: FakeGmail) -> None:
 def test_unknown_body_format_is_rejected(fake: FakeGmail) -> None:
     with pytest.raises(ValueError, match="body_format"):
         gmail.create_draft(body="x", body_format="html", to=["a@example.com"])
+
+
+TABLE = "| Picture | Item |\n|---|---|\n| ![Box\\|180](cid:Box.jpg) | **Box** |"
+
+
+def _image(folder: Path, name: str, data: bytes = b"picture") -> str:
+    file = folder / name
+    file.write_bytes(data)
+    return str(file)
+
+
+def _images(message: EmailMessage) -> list[EmailMessage]:
+    return [part for part in message.walk() if part.get_content_maintype() == "image"]  # ty: ignore[invalid-return-type]
+
+
+def _create(body: str, *images: str, **fields: Any) -> dict[str, Any]:
+    return gmail.create_draft(
+        body=body, body_format="markdown", to=["a@example.com"], inline_images=list(images), **fields
+    )
+
+
+def test_inline_image_sits_with_the_html(fake: FakeGmail, tmp_path: Path) -> None:
+    draft = _create(TABLE, _image(tmp_path, "Box.jpg"))
+    message = fake.message()
+    assert [part.get_content_type() for part in message.walk()] == [
+        "multipart/alternative",
+        "text/plain",
+        "multipart/related",
+        "text/html",
+        "image/jpeg",
+    ]
+    (image,) = _images(message)
+    content_id = image["X-Attachment-Id"]  # Gmail drops the image on sending without this header
+    assert content_id.startswith("ii_google_tool_")
+    assert image["Content-ID"] == f"<{content_id}>"
+    assert image.get_content_disposition() == "inline"
+    assert image.get_content() == b"picture"
+    assert f'<img src="cid:{content_id}" alt="Box" width="180"' in _parts(message)["text/html"]
+    assert draft["body"] == TABLE
+    assert [(item["filename"], item["inline"]) for item in draft["attachments"]] == [("Box.jpg", True)]
+
+
+def test_inline_images_with_an_attachment(fake: FakeGmail, tmp_path: Path) -> None:
+    body = "![One](cid:a.png) ![Two \\| 90](cid:my%20photo.gif)"
+    file = _image(tmp_path, "notes.txt")
+    _create(body, _image(tmp_path, "a.png", b"1"), _image(tmp_path, "my photo.gif", b"2"), attachments=[file])
+    message = fake.message()
+    assert [part.get_content_type() for part in message.iter_parts()] == ["multipart/alternative", "text/plain"]
+    first, second = _images(message)
+    html = _parts_html(message)
+    assert f'<img src="cid:{first["X-Attachment-Id"]}" alt="One"' in html
+    assert f'<img src="cid:{second["X-Attachment-Id"]}" alt="Two" width="90"' in html
+
+
+def _parts_html(message: EmailMessage) -> str:
+    return next(part.get_content() for part in message.walk() if part.get_content_type() == "text/html")
+
+
+def test_accents_in_a_name_match_in_either_form(fake: FakeGmail, tmp_path: Path) -> None:
+    _create("![x](cid:caf\u00e9.png)", _image(tmp_path, "cafe\u0301.png"))
+    assert len(_images(fake.message())) == 1
+
+
+def test_remote_image_is_left_alone(fake: FakeGmail) -> None:
+    _create("![Logo|50](https://example.com/a.png)")
+    assert '<img src="https://example.com/a.png" alt="Logo|50"' in _parts_html(fake.message())
+
+
+def test_inline_image_errors_write_nothing(fake: FakeGmail, tmp_path: Path) -> None:
+    box = _image(tmp_path, "Box.jpg")
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.raises(ValueError, match="neither in inline_images"):
+        _create("![x](cid:missing.jpg)")
+    with pytest.raises(ValueError, match="not used"):
+        _create("No picture", box)
+    with pytest.raises(ValueError, match="same file name"):
+        _create(TABLE, box, _image(other, "Box.jpg"))
+    with pytest.raises(ValueError, match="PNG, JPEG or GIF"):
+        _create("![x](cid:a.svg)", _image(tmp_path, "a.svg"))
+    with pytest.raises(ValueError, match="body_format markdown"):
+        gmail.create_draft(body=TABLE, to=["a@example.com"], inline_images=[box])
+    assert fake.raw == {}
+
+
+def test_update_reuses_replaces_and_drops_inline_images(fake: FakeGmail, tmp_path: Path) -> None:
+    _create(TABLE, _image(tmp_path, "Box.jpg", b"old"))
+    gmail.update_draft("d1", body="Again ![Box](cid:Box.jpg)", body_format="markdown")
+    assert [part.get_content() for part in _images(fake.message())] == [b"old"]
+    new = _image(tmp_path, "Box.jpg", b"new")
+    gmail.update_draft("d1", body=TABLE, body_format="markdown", inline_images=[new])
+    assert [part.get_content() for part in _images(fake.message())] == [b"new"]
+    with pytest.raises(ValueError, match="needs a body"):
+        gmail.update_draft("d1", inline_images=[new])
+    gmail.update_draft("d1", body="No picture", body_format="markdown")
+    assert _images(fake.message()) == []
+
+
+def test_update_without_markdown_keeps_images_as_attachments(fake: FakeGmail, tmp_path: Path) -> None:
+    _create(TABLE, _image(tmp_path, "Box.jpg"))
+    gmail.update_draft("d1", subject="Changed")
+    (image,) = _images(fake.message())
+    assert image.get_content_disposition() == "attachment"
+    assert "X-Attachment-Id" not in image
+
+
+def test_image_pasted_in_gmail_is_kept_or_shown(fake: FakeGmail) -> None:
+    message = EmailMessage()
+    message["To"] = "a@example.com"
+    message.set_content("Hi")
+    message.add_attachment(b"pasted", "image", "png", filename="image.png", cid="<ii_abc>")
+    fake.raw["d1"] = message.as_bytes()
+    gmail.update_draft("d1", body="**Hi**", body_format="markdown")
+    (image,) = _images(fake.message())
+    assert image.get_content_disposition() == "attachment"
+    gmail.update_draft("d1", body="![Pasted](cid:image.png)", body_format="markdown")
+    (image,) = _images(fake.message())
+    assert image.get_content_disposition() == "inline"
+
+
+def test_ambiguous_image_name_in_a_draft_is_refused(fake: FakeGmail) -> None:
+    message = EmailMessage()
+    message["To"] = "a@example.com"
+    message.set_content("Hi")
+    for data in (b"1", b"2"):
+        message.add_attachment(data, "image", "png", filename="image.png")
+    fake.raw["d1"] = message.as_bytes()
+    with pytest.raises(ValueError, match="more than one file"):
+        gmail.update_draft("d1", body="![x](cid:image.png)", body_format="markdown")

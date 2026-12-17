@@ -12,7 +12,7 @@ A command-line tool for a personal Google account: Gmail, Google Calendar, Googl
 
 What it can change:
 
-- **Gmail** messages are read-only. Drafts can be created and edited, as plain text or formatted from Markdown, with attachments, but are never sent; you send them from Gmail. Google has no drafts-only permission, so the authorization technically allows sending, but no command does it.
+- **Gmail** messages are read-only. Drafts can be created and edited, as plain text or formatted from Markdown, with attachments and pictures in the body, but are never sent; you send them from Gmail. Google has no drafts-only permission, so the authorization technically allows sending, but no command does it.
 - **Unsubscribe**: one-click unsubscribe from mailing lists that support it sends a request to the sender's server, the only request that does not go to Google.
 - **Calendar** commands create, update, delete, and RSVP to events. Changes to shared events and RSVPs can notify other people.
 - **Drive** reads cover your whole Drive; uploads and new folders go wherever you can write, and updates and renames only touch files this app created.
