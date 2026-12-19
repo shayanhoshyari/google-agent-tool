@@ -14,9 +14,7 @@ agents and a small Python API for scripts.
   are public ([Python API](DESIGN.md#12-python-api)).
 - `scripts/publish.py`: what `make publish` runs. Not published.
 - `tests/`: offline, with their own temporary state folder.
-- `plans/`: one `NN-slug.md` per piece of new work, numbered after the last one. A finished plan gets
-  a status line at the top and moves to `plans/archive/`, which live files never link into. Not
-  published.
+- `plans/` stays private.
 - `~/.local/state/google-tool/`: the OAuth client and tokens. They never go in the repo, and token
   values are never printed.
 
