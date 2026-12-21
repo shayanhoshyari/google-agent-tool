@@ -156,8 +156,8 @@ List results are capped at 50 messages per request. Message/thread bodies are ca
 | `list-calendars` | `--page-token?`, `--max-results?` | List visible calendars and access roles. |
 | `list-events` | `--start?`, `--end?`, `--calendar-id?`, `--search?`, `--max-results?`, `--page-token?` | List expanded recurring event instances, ordered by start time. Defaults to the primary calendar and the next seven days. |
 | `get-event` | `<event_id>`, `--calendar-id?` | Return normalized event details. |
-| `create-event` | `<summary>`, `--start`, `--end`, `--description?`, `--location?`, `--calendar-id?`, `--all-day?` | Create an event on the primary calendar by default. No attendees are added in v1. |
-| `update-event` | `<event_id>`, `--calendar-id?`, `--summary?`, `--start?`, `--end?`, `--description?`, `--location?`, `--all-day?` | Partially update only supplied fields. Google may notify attendees when a shared event changes; the command's help and the skill say so. |
+| `create-event` | `<summary>`, `--start`, `--end`, `--description?`, `--location?`, `--alert-minutes?`, `--calendar-id?`, `--all-day?` | Create an event on the primary calendar by default. No attendees are added in v1. `--alert-minutes` sets one popup alert that many minutes before the start (0 is at the start) in place of the calendar's default alerts. |
+| `update-event` | `<event_id>`, `--calendar-id?`, `--summary?`, `--start?`, `--end?`, `--description?`, `--location?`, `--alert-minutes?`, `--all-day?` | Partially update only supplied fields; `--alert-minutes` as for `create-event`. Google may notify attendees when a shared event changes; the command's help and the skill say so. |
 | `delete-event` | `<event_id>`, `--calendar-id?` | Delete an event. Google may notify attendees. |
 | `respond-to-event` | `<event_id>`, `--response`, `--calendar-id?`, `--comment?` | Set the authenticated user's attendee response to accepted, declined, or tentative and send the RSVP update to the organizer. |
 

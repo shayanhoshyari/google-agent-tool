@@ -1,6 +1,6 @@
 [project]
 name = "google-tool"
-version = "0.12.1"
+version = "0.13.0"
 description = "Command-line tool and Python API for personal Gmail, Google Calendar, Google Drive, and Google Sheets"
 requires-python = ">=3.13"
 dependencies = [

@@ -7,3 +7,11 @@ mcp-server.log
 .DS_Store
 client_secret*.json
 state.json
+
+# Generated guidance links and MCP configuration
+CLAUDE.md
+.agents/skills/
+.claude/skills
+.mcp.json
+.codex/config.toml
+.agents/mcp_config.json

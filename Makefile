@@ -12,9 +12,9 @@ status: _check_uv
 	$(UV) run google-tool status
 
 lint: _check_uv
-	$(UV) run --extra dev ruff check .
-	$(UV) run --extra dev ruff format --check .
-	$(UV) run --extra dev ty check src/
+	$(UV) run --locked --extra dev ruff check .
+	$(UV) run --locked --extra dev ruff format --check .
+	$(UV) run --locked --extra dev ty check src/ scripts/install.py
 
 test: _check_uv
 	$(UV) run --extra dev pytest -q tests/

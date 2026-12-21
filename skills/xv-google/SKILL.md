@@ -1,6 +1,7 @@
 ---
 name: xv-google
 description: The user's personal Google account through the `google-tool` command - Gmail (read, search, drafts, unsubscribe), Google Calendar, Google Drive files and Google Sheets. Use this when a task touches personal email, a Gmail draft or attachment, unsubscribing from mailing lists, the personal calendar or an invitation, a Google Drive, Docs or Sheets file or link, or uploading a file to Drive.
+visibility: public
 ---
 
 # Google
@@ -83,6 +84,7 @@ google-tool list-events --start 2026-12-21T00:00:00-08:00 --end 2026-12-28T00:00
 google-tool create-event "Dentist" --start 2026-12-22T09:00:00-08:00 --end 2026-12-22T10:00:00-08:00
 google-tool create-event "Trip" --all-day --start 2026-12-23 --end 2026-12-26    # the end is exclusive
 google-tool update-event <event_id> --location "Room 4"                          # other fields stay
+google-tool create-event "Pill" --start ... --end ... --alert-minutes 0          # alert at the start
 google-tool respond-to-event <event_id> --response accepted
 ```
 

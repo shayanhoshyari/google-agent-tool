@@ -146,7 +146,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = command(
         "create-event",
         "Create an event, with no attendees",
-        lambda a: calendar.create_event(a.summary, a.start, a.end, a.description, a.location, a.calendar_id, a.all_day),
+        lambda a: calendar.create_event(
+            a.summary, a.start, a.end, a.description, a.location, a.calendar_id, a.all_day, a.alert_minutes
+        ),
     )
     sub.add_argument("summary", help="Event title")
     sub.add_argument("--start", required=True, help="ISO 8601 with UTC offset; YYYY-MM-DD with --all-day")
@@ -154,12 +156,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--all-day", action="store_true")
     sub.add_argument("--description")
     sub.add_argument("--location")
+    sub.add_argument(
+        "--alert-minutes",
+        type=int,
+        help="One popup alert this many minutes before the start (0: at the start), not the calendar's default",
+    )
     _calendar_id(sub)
     sub = command(
         "update-event",
         "Change the given fields of an event; may notify the attendees of a shared one",
         lambda a: calendar.update_event(
-            a.event_id, a.calendar_id, a.summary, a.start, a.end, a.description, a.location, a.all_day
+            a.event_id, a.calendar_id, a.summary, a.start, a.end, a.description, a.location, a.all_day, a.alert_minutes
         ),
     )
     _event_id(sub)
@@ -169,6 +176,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--all-day", action=argparse.BooleanOptionalAction, help="Needs --start and --end")
     sub.add_argument("--description")
     sub.add_argument("--location")
+    sub.add_argument(
+        "--alert-minutes",
+        type=int,
+        help="One popup alert this many minutes before the start (0: at the start), not the calendar's default",
+    )
     sub = command(
         "delete-event",
         "Delete an event; may notify the attendees of a shared one",

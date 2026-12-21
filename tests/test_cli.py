@@ -77,6 +77,7 @@ CALLS: list[tuple[list[str], Any, str, dict[str, Any]]] = [
         {"event_id": "e", "summary": "n", "all_day": False},
     ),
     (["update-event", "e", "--location", "l"], calendar, "update_event", {"event_id": "e", "location": "l"}),
+    (["update-event", "e", "--alert-minutes", "0"], calendar, "update_event", {"event_id": "e", "alert_minutes": 0}),
     (["delete-event", "e", "--calendar-id", "c"], calendar, "delete_event", {"event_id": "e", "calendar_id": "c"}),
     (
         ["respond-to-event", "e", "--response", "accepted", "--comment", "c"],

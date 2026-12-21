@@ -37,6 +37,15 @@ def _attendee(value: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _alert_minutes(value: Any) -> list[int] | None:
+    """Popup alert minutes the event sets itself; None when it uses the calendar's default."""
+    if not isinstance(value, dict) or cast(dict[str, Any], value).get("useDefault", True):
+        return None
+    overrides = cast(dict[str, Any], value).get("overrides")
+    items = cast(list[Any], overrides) if isinstance(overrides, list) else []
+    return [item["minutes"] for item in items if isinstance(item, dict) and item.get("method") == "popup"]
+
+
 def _event(value: dict[str, Any]) -> dict[str, Any]:
     raw_start = value.get("start")
     raw_end = value.get("end")
@@ -63,6 +72,7 @@ def _event(value: dict[str, Any]) -> dict[str, Any]:
             "organizer": compact({"email": organizer.get("email"), "display_name": organizer.get("displayName")}),
             "creator": compact({"email": creator.get("email"), "display_name": creator.get("displayName")}),
             "attendees": [_attendee(item) for item in attendees if isinstance(item, dict)],
+            "alert_minutes": _alert_minutes(value.get("reminders")),
             "html_link": value.get("htmlLink"),
             "recurrence": value.get("recurrence"),
             "recurring_event_id": value.get("recurringEventId"),
@@ -160,6 +170,15 @@ def _event_times(start: str, end: str, all_day: bool) -> tuple[dict[str, str], d
     return {key: start_value}, {key: end_value}
 
 
+def _reminders(alert_minutes: int | None) -> dict[str, Any] | None:
+    """One popup alert this many minutes before the start, in place of the calendar's default."""
+    if alert_minutes is None:
+        return None
+    if not 0 <= alert_minutes <= 40320:
+        raise ValueError("alert_minutes must be between 0 and 40320 (four weeks)")
+    return {"useDefault": False, "overrides": [{"method": "popup", "minutes": alert_minutes}]}
+
+
 def create_event(
     summary: str,
     start: str,
@@ -168,6 +187,7 @@ def create_event(
     location: str | None = None,
     calendar_id: str = "primary",
     all_day: bool = False,
+    alert_minutes: int | None = None,
 ) -> dict[str, Any]:
     start_value, end_value = _event_times(start, end, all_day)
     body = compact(
@@ -177,6 +197,7 @@ def create_event(
             "end": end_value,
             "description": description,
             "location": location,
+            "reminders": _reminders(alert_minutes),
         }
     )
     value = request("POST", _calendar_url(calendar_id, "/events"), params={"sendUpdates": "none"}, json_body=body)
@@ -192,6 +213,7 @@ def update_event(
     description: str | None = None,
     location: str | None = None,
     all_day: bool | None = None,
+    alert_minutes: int | None = None,
 ) -> dict[str, Any]:
     event_id = require_text(event_id, "event_id")
     if (start is None) != (end is None):
@@ -208,6 +230,8 @@ def update_event(
         body["description"] = description
     if location is not None:
         body["location"] = location
+    if alert_minutes is not None:
+        body["reminders"] = _reminders(alert_minutes)
     if not body:
         raise ValueError("Provide at least one field to update")
     value = request(

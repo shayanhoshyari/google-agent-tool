@@ -20,7 +20,7 @@ agents and a small Python API for scripts.
 
 # Guidelines
 
-- Change `DESIGN.md` first, then the code, the `xv-google` skill and the user docs.
+- Update `DESIGN.md` first when the contract changes.
 - Ask the user before widening what the tool can do: sending mail, deleting, new scopes, or requests
   outside Google beyond `unsubscribe-one-click`. `files` only ever adds to its own Drive folder. See
   [scopes](DESIGN.md#4-oauth-scopes) and [security](DESIGN.md#9-security-and-data-flow).

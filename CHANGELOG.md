@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0 - 2026-12-19
+
+- `create-event` and `update-event` take `--alert-minutes N`: one popup alert N minutes before the start (0 is at the start) instead of the calendar's default alerts. Events show their own alerts as `alert_minutes`. No new scopes.
+
 ## 0.12.1 - 2026-12-16
 
 - Fix: `upload-file` and `files push` look up their app folders only among folders the account owns. Before, with no cached folder ID, they could pick another account's app folder shared with this one, and uploads failed with a 403.
