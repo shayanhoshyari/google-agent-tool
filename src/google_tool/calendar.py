@@ -15,6 +15,7 @@ from google_tool.utils import (
     parse_datetime,
     require_text,
     rfc3339,
+    trim,
 )
 
 BASE_URL = "https://www.googleapis.com/calendar/v3"
@@ -25,7 +26,7 @@ def _calendar_url(calendar_id: str, suffix: str = "") -> str:
 
 
 def _attendee(value: dict[str, Any]) -> dict[str, Any]:
-    return compact(
+    return trim(
         {
             "email": value.get("email"),
             "display_name": value.get("displayName"),
@@ -46,7 +47,15 @@ def _alert_minutes(value: Any) -> list[int] | None:
     return [item["minutes"] for item in items if isinstance(item, dict) and item.get("method") == "popup"]
 
 
-def _event(value: dict[str, Any]) -> dict[str, Any]:
+def _person(value: dict[str, Any]) -> dict[str, Any] | None:
+    """The organizer or creator, or None when it is the calendar's own account."""
+    if value.get("self") is True:
+        return None
+    return compact({"email": value.get("email"), "display_name": value.get("displayName")})
+
+
+def _event(value: dict[str, Any], calendar_timezone: str | None = None) -> dict[str, Any]:
+    """Normalize an event; time zones that repeat the calendar's, or the start's, are left out."""
     raw_start = value.get("start")
     raw_end = value.get("end")
     raw_organizer = value.get("organizer")
@@ -57,28 +66,32 @@ def _event(value: dict[str, Any]) -> dict[str, Any]:
     organizer = cast(dict[str, Any], raw_organizer) if isinstance(raw_organizer, dict) else {}
     creator = cast(dict[str, Any], raw_creator) if isinstance(raw_creator, dict) else {}
     attendees = cast(list[Any], raw_attendees) if isinstance(raw_attendees, list) else []
-    return compact(
+    status = value.get("status")
+    start_timezone = start.get("timeZone")
+    end_timezone = end.get("timeZone")
+    result = trim(
         {
             "id": value.get("id"),
-            "status": value.get("status"),
+            "status": status if status != "confirmed" else None,
             "summary": value.get("summary"),
             "description": value.get("description"),
             "location": value.get("location"),
             "start": start.get("dateTime") or start.get("date"),
             "end": end.get("dateTime") or end.get("date"),
             "all_day": "date" in start,
-            "start_timezone": start.get("timeZone"),
-            "end_timezone": end.get("timeZone"),
-            "organizer": compact({"email": organizer.get("email"), "display_name": organizer.get("displayName")}),
-            "creator": compact({"email": creator.get("email"), "display_name": creator.get("displayName")}),
+            "start_timezone": start_timezone if start_timezone != calendar_timezone else None,
+            "end_timezone": end_timezone if end_timezone != start_timezone else None,
+            "organizer": _person(organizer),
+            "creator": _person(creator) if creator.get("email") != organizer.get("email") else None,
             "attendees": [_attendee(item) for item in attendees if isinstance(item, dict)],
-            "alert_minutes": _alert_minutes(value.get("reminders")),
-            "html_link": value.get("htmlLink"),
             "recurrence": value.get("recurrence"),
             "recurring_event_id": value.get("recurringEventId"),
-            "updated": value.get("updated"),
         }
     )
+    alerts = _alert_minutes(value.get("reminders"))
+    if alerts is not None:  # an empty list is kept: this event has no alert
+        result["alert_minutes"] = alerts
+    return result
 
 
 def list_calendars(page_token: str | None = None, max_results: int | None = None) -> dict[str, Any]:
@@ -91,16 +104,14 @@ def list_calendars(page_token: str | None = None, max_results: int | None = None
     for item in page.get("items", []) if isinstance(page.get("items"), list) else []:
         if isinstance(item, dict):
             calendars.append(
-                compact(
+                trim(
                     {
                         "id": item.get("id"),
                         "summary": item.get("summary"),
                         "description": item.get("description"),
                         "primary": item.get("primary", False),
-                        "selected": item.get("selected", False),
                         "access_role": item.get("accessRole"),
                         "timezone": item.get("timeZone"),
-                        "background_color": item.get("backgroundColor"),
                     }
                 )
             )
@@ -133,13 +144,14 @@ def list_events(
         params["pageToken"] = page_token
     page = request("GET", _calendar_url(calendar_id, "/events"), params=params)
     raw_items = page.get("items", [])
-    values = [_event(item) for item in raw_items if isinstance(item, dict)] if isinstance(raw_items, list) else []
+    items = cast(list[Any], raw_items) if isinstance(raw_items, list) else []
+    timezone = page.get("timeZone")
+    values = [_event(item, timezone) for item in items if isinstance(item, dict)]
     return compact(
         {
-            "calendar_id": calendar_id,
             "time_min": time_min,
             "time_max": time_max,
-            "timezone": page.get("timeZone"),
+            "timezone": timezone,
             "events": values,
             "next_page_token": page.get("nextPageToken"),
         }

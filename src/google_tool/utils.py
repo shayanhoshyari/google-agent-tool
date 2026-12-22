@@ -69,3 +69,12 @@ def default_event_window() -> tuple[str, str]:
 def compact(mapping: dict[str, Any]) -> dict[str, Any]:
     """Remove only None values, preserving empty strings and lists."""
     return {key: value for key, value in mapping.items() if value is not None}
+
+
+def trim(mapping: dict[str, Any]) -> dict[str, Any]:
+    """Remove what says nothing in the output: None, false flags, and empty lists and objects. Keeps 0 and ''."""
+    return {
+        key: value
+        for key, value in mapping.items()
+        if value is not None and value is not False and value != [] and value != {}
+    }

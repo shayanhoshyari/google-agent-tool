@@ -28,7 +28,7 @@ from markdown_it.token import Token
 
 from google_tool import auth, local_files
 from google_tool.google_api import GoogleAPIError, multipart_upload, request
-from google_tool.utils import bounded_int, compact, require_text
+from google_tool.utils import bounded_int, compact, require_text, trim
 
 BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
 UPLOAD_URL = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
@@ -256,6 +256,19 @@ def _unsubscribe(headers: dict[str, str]) -> dict[str, Any] | None:
     return result or None
 
 
+def _shown_unsubscribe(methods: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the output says: unsubscribe-one-click takes the message ID, so its URL and the fallbacks stay out."""
+    return {"one_click": True} if methods and methods.get("one_click_url") else methods
+
+
+def _received(message: dict[str, Any]) -> int:
+    """When Gmail received a raw message, in milliseconds, for sorting."""
+    try:
+        return int(message.get("internalDate") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _internal_date(value: Any) -> str | None:
     try:
         return datetime.fromtimestamp(int(value) / 1000, UTC).isoformat().replace("+00:00", "Z")
@@ -267,36 +280,36 @@ def _normalize_metadata(message: dict[str, Any]) -> dict[str, Any]:
     raw_payload = message.get("payload")
     payload = cast(dict[str, Any], raw_payload) if isinstance(raw_payload, dict) else {}
     headers = _headers(payload)
-    return compact(
+    return trim(
         {
             "id": message.get("id"),
             "thread_id": message.get("threadId"),
             "from": headers.get("from"),
             "to": headers.get("to"),
             "subject": headers.get("subject"),
-            "date": headers.get("date"),
-            "internal_date": _internal_date(message.get("internalDate")),
+            "date": headers.get("date") or _internal_date(message.get("internalDate")),
             "snippet": message.get("snippet"),
-            "label_ids": message.get("labelIds", []),
-            "unsubscribe": _unsubscribe(headers),
+            "label_ids": message.get("labelIds"),
+            "unsubscribe": _shown_unsubscribe(_unsubscribe(headers)),
         }
     )
 
 
 def _normalize_full(message: dict[str, Any]) -> dict[str, Any]:
     result = _normalize_metadata(message)
+    result.pop("snippet", None)  # the body is here
     raw_payload = message.get("payload")
     payload = cast(dict[str, Any], raw_payload) if isinstance(raw_payload, dict) else {}
     headers = _headers(payload)
     body, truncated = _body(payload)
     result.update(
-        compact(
+        trim(
             {
                 "cc": headers.get("cc"),
                 "reply_to": headers.get("reply-to"),
                 "body": body,
                 "body_truncated": truncated,
-                "attachments": [_attachment(part) for part in _attachment_parts(payload)] or None,
+                "attachments": [_attachment(part) for part in _attachment_parts(payload)],
             }
         )
     )
@@ -329,8 +342,6 @@ def list_emails(
         {
             "messages": results,
             "next_page_token": page.get("nextPageToken"),
-            "result_size_estimate": page.get("resultSizeEstimate"),
-            "query": params["q"],
         }
     )
 
@@ -347,13 +358,16 @@ def read_thread(thread_id: str, max_messages: int | None = None) -> dict[str, An
     thread_id = require_text(thread_id, "thread_id")
     limit = bounded_int(max_messages, default=25, name="max_messages")
     value = request("GET", f"{BASE_URL}/threads/{quote(thread_id, safe='')}", params={"format": "full"})
-    messages = value.get("messages", [])
-    normalized = (
-        [_normalize_full(item) for item in messages if isinstance(item, dict)] if isinstance(messages, list) else []
-    )
-    normalized.sort(key=lambda item: str(item.get("internal_date", "")))
-    truncated = len(normalized) > limit
-    return {"thread_id": value.get("id", thread_id), "messages": normalized[:limit], "messages_truncated": truncated}
+    raw = value.get("messages", [])
+    messages = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    messages.sort(key=_received)
+    normalized = [_normalize_full(item) for item in messages[:limit]]
+    for message in normalized:
+        message.pop("thread_id", None)
+    result: dict[str, Any] = {"thread_id": value.get("id", thread_id), "messages": normalized}
+    if len(messages) > limit:
+        result["messages_truncated"] = True
+    return result
 
 
 def _metadata(message_id: str) -> dict[str, Any] | None:
@@ -388,17 +402,19 @@ def _sender_row(messages: list[dict[str, Any]]) -> dict[str, Any]:
     address = parsed[0][1]
     name = next((value for value, _ in parsed if value), None)
     source = next((message for message in messages if message.get("unsubscribe")), None)
-    return compact(
+    latest_id = latest.get("id")
+    source_id = source.get("id") if source else None
+    return trim(
         {
             "address": address.lower() or str(latest.get("from") or ""),
             "name": name,
             "count": len(messages),
-            "latest_date": latest.get("internal_date"),
-            "latest_message_id": latest.get("id"),
+            "latest_date": latest.get("received"),
+            "latest_message_id": latest_id if latest_id != source_id else None,
             "subjects": subjects,
             "labels": labels,
             "unsubscribe": source.get("unsubscribe") if source else None,
-            "unsubscribe_message_id": source.get("id") if source else None,
+            "unsubscribe_message_id": source_id,
         }
     )
 
@@ -425,15 +441,20 @@ def list_senders(query: str | None = None, max_messages: int | None = None) -> d
     auth.active().access_token()  # refresh once up front, not from every worker at the same moment
     with ThreadPoolExecutor(max_workers=SENDER_WORKERS) as pool:
         fetched = list(pool.map(_metadata, ids))
-    messages = [_normalize_metadata(value) for value in fetched if value is not None]
-    messages.sort(key=lambda item: str(item.get("internal_date", "")), reverse=True)
+    found = sorted((value for value in fetched if value is not None), key=_received, reverse=True)
+    messages = [
+        {**_normalize_metadata(value), "received": _internal_date(value.get("internalDate"))} for value in found
+    ]
     groups: dict[str, list[dict[str, Any]]] = {}
     for message in messages:
         sender = str(message.get("from") or "")
         address = getaddresses([sender])[0][1].lower() or sender.strip().lower()
         groups.setdefault(address, []).append(message)
     senders = sorted((_sender_row(group) for group in groups.values()), key=lambda row: -row["count"])
-    return {"senders": senders, "scanned": len(messages), "more_messages": more, "query": q}
+    result: dict[str, Any] = {"senders": senders, "scanned": len(messages)}
+    if more:
+        result["more_messages"] = True
+    return result
 
 
 def _check_public_host(host: str) -> None:
@@ -460,6 +481,7 @@ def unsubscribe_one_click(message_id: str) -> dict[str, Any]:
             "This message has no one-click unsubscribe (an https List-Unsubscribe URI with "
             f"List-Unsubscribe-Post: List-Unsubscribe=One-Click); methods found: {methods or 'none'}"
         )
+    others = {key: value for key, value in methods.items() if key != "one_click_url"}
     host = urlsplit(url).hostname or ""
     _check_public_host(host)
     try:
@@ -470,13 +492,12 @@ def unsubscribe_one_click(message_id: str) -> dict[str, Any]:
             allow_redirects=False,
         )
     except requests.RequestException as exc:
-        raise ValueError(f"Unsubscribe request to {host} failed: {exc}") from exc
-    return {
-        "sender": headers.get("from"),
-        "host": host,
-        "status": response.status_code,
-        "ok": 200 <= response.status_code < 300,
-    }
+        raise ValueError(f"Unsubscribe request to {host} failed: {exc}; other methods: {others or 'none'}") from exc
+    ok = 200 <= response.status_code < 300
+    result = {"sender": headers.get("from"), "host": host, "status": response.status_code, "ok": ok}
+    if not ok and others:
+        result["other_methods"] = others
+    return result
 
 
 def _message_url(message_id: str) -> str:
@@ -734,12 +755,12 @@ def _raw_message(headers: dict[str, str | None], body: str, html: str | None, fi
 
 
 def _normalize_draft(draft: dict[str, Any], *, include_body: bool = True) -> dict[str, Any]:
+    """Headers and attachments, plus the body unless the caller just wrote it."""
     raw_message = draft.get("message")
     message = cast(dict[str, Any], raw_message) if isinstance(raw_message, dict) else {}
     raw_payload = message.get("payload")
     payload = cast(dict[str, Any], raw_payload) if isinstance(raw_payload, dict) else {}
     headers = _headers(payload)
-    attachments = [_attachment(part) for part in _attachment_parts(payload)]
     result = compact(
         {
             "draft_id": draft.get("id"),
@@ -751,14 +772,20 @@ def _normalize_draft(draft: dict[str, Any], *, include_body: bool = True) -> dic
             "bcc": headers.get("bcc"),
             "subject": headers.get("subject"),
             "in_reply_to": headers.get("in-reply-to"),
-            "snippet": message.get("snippet"),
         }
     )
     if include_body:
         body, truncated = _body(payload)
-        result.update({"body": body, "body_truncated": truncated, "attachments": attachments})
-    else:
-        result["has_attachments"] = bool(attachments)
+        result.update(trim({"body": body, "body_truncated": truncated}))
+    result.update(trim({"attachments": [_attachment(part) for part in _attachment_parts(payload)]}))
+    return result
+
+
+def _draft_row(draft: dict[str, Any]) -> dict[str, Any]:
+    """One draft in a list: a snippet in place of the body, and whether it has attachments."""
+    result = _normalize_draft(draft, include_body=False)
+    attachments = result.pop("attachments", None)
+    result.update(trim({"snippet": (draft.get("message") or {}).get("snippet"), "has_attachments": bool(attachments)}))
     return result
 
 
@@ -796,12 +823,11 @@ def list_drafts(
                 if exc.status == 404:  # deleted between list and get
                     continue
                 raise
-            results.append(_normalize_draft(draft, include_body=False))
+            results.append(_draft_row(draft))
     return compact(
         {
             "drafts": results,
             "next_page_token": page.get("nextPageToken"),
-            "result_size_estimate": page.get("resultSizeEstimate"),
         }
     )
 
@@ -866,7 +892,7 @@ def _save(
     saved_id = saved.get("id")
     if not isinstance(saved_id, str):
         raise GoogleAPIError("Gmail did not return a draft ID")
-    return _normalize_draft(_get_draft(saved_id))
+    return _normalize_draft(_get_draft(saved_id), include_body=False)
 
 
 def create_draft(

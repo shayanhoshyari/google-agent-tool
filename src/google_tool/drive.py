@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from google_tool import auth, local_files
 from google_tool.google_api import GoogleAPIError, download, request, resumable_upload
-from google_tool.utils import bounded_int, compact, require_text
+from google_tool.utils import bounded_int, compact, require_text, trim
 
 BASE_URL = "https://www.googleapis.com/drive/v3"
 UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3"
@@ -36,7 +36,7 @@ SHA256_KEY = "sha256"
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 
 FILE_FIELDS = (
-    "id,name,mimeType,modifiedTime,size,owners(displayName,emailAddress),parents,webViewLink,appProperties,"
+    "id,name,mimeType,modifiedTime,size,owners(displayName,emailAddress,me),parents,webViewLink,appProperties,"
     "shortcutDetails(targetId,targetMimeType),capabilities(canDownload)"
 )
 
@@ -110,7 +110,7 @@ def _file(value: dict[str, Any]) -> dict[str, Any]:
     owners = [
         compact({"display_name": owner.get("displayName"), "email": owner.get("emailAddress")})
         for owner in (cast(list[Any], raw_owners) if isinstance(raw_owners, list) else [])
-        if isinstance(owner, dict)
+        if isinstance(owner, dict) and owner.get("me") is not True
     ]
     properties = value.get("appProperties")
     shortcut = value.get("shortcutDetails")
@@ -118,7 +118,7 @@ def _file(value: dict[str, Any]) -> dict[str, Any]:
         size = int(value["size"]) if "size" in value else None
     except (TypeError, ValueError):
         size = None
-    return compact(
+    return trim(
         {
             "id": value.get("id"),
             "name": value.get("name"),
@@ -160,7 +160,6 @@ def search_files(
         {
             "files": [_file(item) for item in files if isinstance(item, dict)] if isinstance(files, list) else [],
             "next_page_token": page.get("nextPageToken"),
-            "query": q,
         }
     )
 
@@ -211,7 +210,7 @@ def download_file(file_id: str, path: str | None = None, overwrite: bool = False
         target = local_files.target(path, local_files.cache_dir(file_id), name, overwrite)
         with _mapped():
             size = _fetch(target, _file_url(file_id), {"alt": "media"})
-        return {"path": str(target), "size": size, "mime_type": mime_type, "exported": False}
+        return {"path": str(target), "size": size, "mime_type": mime_type}
 
     for index, (export_mime, extension) in enumerate(exports):
         target = local_files.target(path, local_files.cache_dir(file_id), _with_extension(name, extension), overwrite)

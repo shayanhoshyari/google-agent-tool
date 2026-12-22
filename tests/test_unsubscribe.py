@@ -77,7 +77,7 @@ def test_several_uris_with_whitespace_and_folding() -> None:
 
 def test_metadata_carries_unsubscribe() -> None:
     message = {"id": "m1", **_payload({"List-Unsubscribe": "<https://example.com/u>", **_title_case(ONE_CLICK)})}
-    assert gmail._normalize_metadata(message)["unsubscribe"] == {"one_click_url": "https://example.com/u"}
+    assert gmail._normalize_metadata(message)["unsubscribe"] == {"one_click": True}
 
 
 def _title_case(headers: dict[str, str]) -> dict[str, str]:

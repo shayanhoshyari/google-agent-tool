@@ -6,8 +6,9 @@ visibility: public
 
 # Google
 
-`google-tool <command>` reaches the user's Google account. Commands print JSON; errors go to stderr
-with exit status 1. `google-tool --help` lists the commands and `google-tool <command> --help` their
+`google-tool <command>` reaches the user's Google account. Commands print JSON, one list item per
+line. What is missing is the ordinary case: no flag means false, no `owners` means the user owns the
+file, no `organizer` means it is the calendar's own event. Errors go to stderr with exit status 1. `google-tool --help` lists the commands and `google-tool <command> --help` their
 flags.
 
 `google-tool --profile <name> <command>` uses another signed-in account; the option goes before the
@@ -73,7 +74,7 @@ google-tool list-senders --query "newer_than:90d -in:sent"      # who sends the 
 google-tool unsubscribe-one-click <unsubscribe_message_id>       # contacts the sender's server
 ```
 
-Methods come only from a message's `unsubscribe` field. For `mailto`, create a draft to that address
+Methods come only from a message's `unsubscribe` field; `one_click` means the command above works. For `mailto`, create a draft to that address
 with its subject and body. Never open unsubscribe links found in a message body; list them for the
 user.
 

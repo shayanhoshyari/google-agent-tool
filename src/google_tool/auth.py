@@ -344,13 +344,11 @@ class SignIn:
             return {**result, "authorized": False, "missing_scopes": list(self.scopes)}
         state = self._load()
         raw_scope = state.get("scope")
-        granted = sorted(raw_scope.split()) if isinstance(raw_scope, str) else []
+        granted = raw_scope.split() if isinstance(raw_scope, str) else []
         return {
             **result,
             "authorized": bool(state.get("refresh_token")),
             "account_email": state.get("account_email"),
-            "access_token_expires_at": state.get("expires_at"),
-            "granted_scopes": granted,
             "missing_scopes": [scope for scope in self.scopes if scope not in granted],
             "state_file": str(self.token_file),
         }

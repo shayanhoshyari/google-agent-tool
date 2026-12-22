@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0 - 2026-12-21
+
+- Breaking: shorter output. Each item of a list is on its own line with no indentation, and `null`, false flags and empty lists are left out, so a missing flag means false.
+- Breaking: events drop `html_link` and `updated`, and show `status`, time zones, `organizer` and `creator` only when they are out of the ordinary. `list-calendars` drops `background_color` and `selected`.
+- Breaking: `unsubscribe` says `one_click: true` instead of giving the one-click URL and the fallbacks; `unsubscribe-one-click` gives the fallbacks as `other_methods` when it fails.
+- Breaking: messages drop `internal_date`, and `snippet` where there is a body; `create-draft` and `update-draft` no longer repeat the body. Files show `owners` only when someone else owns them.
+- Breaking: `query`, `result_size_estimate`, `calendar_id` in `list-events`, `render`, a tab's `index`, and `granted_scopes` and `access_token_expires_at` in `status` are gone.
+
 ## 0.13.0 - 2026-12-19
 
 - `create-event` and `update-event` take `--alert-minutes N`: one popup alert N minutes before the start (0 is at the start) instead of the calendar's default alerts. Events show their own alerts as `alert_minutes`. No new scopes.

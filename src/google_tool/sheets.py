@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from google_tool import auth, drive
 from google_tool.google_api import GoogleAPIError, request
-from google_tool.utils import compact, require_text
+from google_tool.utils import compact, require_text, trim
 
 BASE_URL = "https://sheets.googleapis.com/v4/spreadsheets"
 ENABLE_URL = "https://console.cloud.google.com/apis/library/sheets.googleapis.com"
@@ -101,7 +101,7 @@ def _require_sheet(meta: dict[str, Any]) -> None:
 
 
 def get_spreadsheet(spreadsheet_id: str) -> dict[str, Any]:
-    """Title, link, created_by_app, and each tab's ID, position, and grid size."""
+    """Title, link, created_by_app, and each tab's ID and grid size."""
     spreadsheet_id = require_text(spreadsheet_id, "spreadsheet_id")
     file = drive.get_file(spreadsheet_id)
     if file.get("mime_type") != drive.SHEET_MIME:
@@ -121,14 +121,13 @@ def get_spreadsheet(spreadsheet_id: str) -> dict[str, Any]:
                 {
                     "title": props.get("title"),
                     "sheet_id": props.get("sheetId"),
-                    "index": props.get("index"),
                     "rows": grid.get("rowCount"),
                     "columns": grid.get("columnCount"),
                     "type": kind if kind and kind != "GRID" else None,
                 }
             )
         )
-    return compact(
+    return trim(
         {
             "id": value.get("spreadsheetId") or spreadsheet_id,
             "title": properties.get("title"),
@@ -176,7 +175,7 @@ def read_range(spreadsheet_id: str, range_: str, render: str | None = None) -> d
     raw = value.get("values")
     rows = [row for row in raw if isinstance(row, list)] if isinstance(raw, list) else []
     kept, truncated = _capped(rows, MAX_CELLS)
-    result: dict[str, Any] = {"range": value.get("range") or a1, "render": mode, "values": kept}
+    result: dict[str, Any] = {"range": value.get("range") or a1, "values": kept}
     if truncated:
         result.update(
             truncated=True,

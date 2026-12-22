@@ -89,7 +89,7 @@ def test_markdown_draft_has_source_and_html(fake: FakeGmail) -> None:
     assert '<a href="https://example.com/doc">the doc</a>' in html
     assert "<li>one</li>" in html
     assert "Thanks,<br>" in html
-    assert draft["body"] == SOURCE  # read_draft returns the Markdown source
+    assert gmail.read_draft(draft["draft_id"])["body"] == SOURCE  # read_draft returns the Markdown source
 
 
 def test_raw_html_is_shown_as_text(fake: FakeGmail) -> None:
@@ -108,7 +108,7 @@ def test_markdown_with_attachment_nests_alternative(fake: FakeGmail, tmp_path: P
     types = [part.get_content_type() for part in message.iter_parts()]
     assert types == ["multipart/alternative", "text/plain"]
     assert [item["filename"] for item in draft["attachments"]] == ["notes.txt"]
-    assert draft["body"] == SOURCE
+    assert gmail.read_draft(draft["draft_id"])["body"] == SOURCE
 
 
 def test_update_with_markdown_body_replaces_it(fake: FakeGmail) -> None:
@@ -175,7 +175,7 @@ def test_inline_image_sits_with_the_html(fake: FakeGmail, tmp_path: Path) -> Non
     assert image.get_content_disposition() == "inline"
     assert image.get_content() == b"picture"
     assert f'<img src="cid:{content_id}" alt="Box" width="180"' in _parts(message)["text/html"]
-    assert draft["body"] == TABLE
+    assert gmail.read_draft(draft["draft_id"])["body"] == TABLE
     assert [(item["filename"], item["inline"]) for item in draft["attachments"]] == [("Box.jpg", True)]
 
 

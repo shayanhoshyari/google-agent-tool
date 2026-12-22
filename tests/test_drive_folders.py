@@ -66,7 +66,7 @@ def test_returns_existing_folder_without_post(fake: FakeGoogle) -> None:
     assert fake.posts() == []
     assert result["id"] == "mine"
     assert result["existed"] is True
-    assert result["created_by_app"] is False
+    assert "created_by_app" not in result
 
 
 def test_default_parent_is_agent_uploads(fake: FakeGoogle) -> None:

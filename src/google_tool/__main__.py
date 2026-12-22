@@ -7,7 +7,6 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -314,7 +313,23 @@ def main(argv: list[str] | None = None) -> None:
     if isinstance(result, _Exit):
         raise SystemExit(result.code)
     if result is not None:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+        print(_render(result))
+
+
+def _render(result: Any) -> str:
+    """One JSON document, with each item of a top-level list on its own line."""
+
+    def dump(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    def field(value: Any) -> str:
+        if isinstance(value, list) and any(isinstance(item, dict | list) for item in value):
+            return "[\n" + ",\n".join(dump(item) for item in value) + "\n]"
+        return dump(value)
+
+    if not isinstance(result, dict):
+        return dump(result)
+    return "{" + ", ".join(f"{dump(key)}: {field(value)}" for key, value in result.items()) + "}"
 
 
 # Shared arguments
@@ -423,11 +438,7 @@ def _auth(args: argparse.Namespace) -> None:
 
 
 def _status(_args: argparse.Namespace) -> dict[str, Any]:
-    value = auth.active().status()
-    expiry = value.get("access_token_expires_at")
-    if isinstance(expiry, int):
-        value["access_token_expires_at"] = datetime.fromtimestamp(expiry, UTC).isoformat().replace("+00:00", "Z")
-    return value
+    return auth.active().status()
 
 
 def _clear_auth(_args: argparse.Namespace) -> None:

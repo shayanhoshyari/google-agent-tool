@@ -109,9 +109,8 @@ def test_range_is_percent_encoded_in_the_url(google: FakeGoogle) -> None:
     ],
 )
 def test_render_mapping(google: FakeGoogle, render: str | None, option: str) -> None:
-    result = sheets.read_range("s1", "A1:C3", render)
+    sheets.read_range("s1", "A1:C3", render)
     assert google.sheets_calls()[0][2] == {"valueRenderOption": option, "majorDimension": "ROWS"}
-    assert result["render"] == (render or "value")
 
 
 def test_unknown_render_is_refused_before_any_call(google: FakeGoogle) -> None:
